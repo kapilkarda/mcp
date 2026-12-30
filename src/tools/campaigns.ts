@@ -53,8 +53,9 @@ export function registerCampaignTools(server: McpServer): void {
     async (body) => {
       try {
         const res = await getApiClient().post("/campaign/create", body);
-        const created = (asList(res.data)[0] ?? res.data ?? {}) as Record<string, unknown>;
-        return respond(`**Campaign created** (not started): ${body.campaigns_name}${created.id ?? created.hash_id ? ` — id \`${created.id ?? created.hash_id}\`` : ""}. ${res.message ?? ""}`, res);
+        // QCall returns the new id at the top level of the envelope, not inside `data`.
+        const id = (res as { campaign_id?: unknown }).campaign_id;
+        return respond(`**Campaign created** (not started): ${body.campaigns_name}${id ? ` — id \`${id}\`` : ""}. ${res.message ?? ""}`, res);
       } catch (error) {
         return errorResult(error);
       }

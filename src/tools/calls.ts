@@ -8,12 +8,24 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { E164_REGEX, PLACE_CALL_MAX_NUMBERS } from "../constants.js";
+import { CHARACTER_LIMIT, E164_REGEX, PLACE_CALL_MAX_NUMBERS } from "../constants.js";
 import { getApiClient } from "../services/qcall-api-client.js";
 import { asList, errorResult, fmtFields, fmtPaging, fmtTable, respond } from "../services/response-formatter.js";
 import { confirm, page, perpage, readOnly, responseFormat, uuid, write } from "./tool-schema-helpers.js";
 
-const CALL_COLUMNS = ["call_sid", "phone_number", "first_name", "assistant_name", "call_status", "call_duration_in_sec", "call_cost", "call_sentiment", "created_at"];
+const CALL_COLUMNS = ["call_sid", "phone_number", "first_name", "assistant_name", "call_status", "call_duration_in_sec", "call_cost", "call_sentiment", "outcome", "call_summary", "created_at"];
+
+/**
+ * Cell limits for the long-text columns: full text (QCall caps summaries at 400 characters) on a
+ * default page, shorter on big pages so the response limit never cuts off whole calls.
+ */
+function callTextLengths(rowCount: number): Record<string, number> {
+  const OTHER_COLUMNS_LENGTH = 230; // typical width of a row without these two columns
+  const perRow = Math.floor((CHARACTER_LIMIT - 1000) / Math.max(rowCount, 1)) - OTHER_COLUMNS_LENGTH;
+  const fit = (share: number, max: number) => Math.min(max, Math.max(20, Math.floor(perRow * share)));
+  return { outcome: fit(1 / 3, 200), call_summary: fit(2 / 3, 400) };
+}
+
 const sentiment = z.enum(["all", "positive", "negative", "neutral"]).default("all");
 
 /** Keeps the listed columns that exist in the rows (endpoints differ slightly). */
@@ -60,7 +72,7 @@ Before calling: confirm the number(s), assistant and cost with the user, then se
     "qcall_list_calls",
     {
       title: "List calls",
-      description: "List single calls placed from the playground/API (newest first) with status, duration, cost and sentiment. Use response_format=json to read each call's transcript (`call_transcribe`) and `recording_url`.",
+      description: "List single calls placed from the playground/API (newest first) with status, duration, cost, sentiment, outcome and AI call summary. Outcome is only set when the assistant has a call outcome prompt. Use response_format=json to read each call's transcript (`call_transcribe`) and `recording_url`.",
       inputSchema: {
         status: z.enum(["all", "completed", "inProgress", "failed"]).default("all"),
         sentiment,
@@ -74,7 +86,7 @@ Before calling: confirm the number(s), assistant and cost with the user, then se
       try {
         const res = await getApiClient().get("/playground/list", query);
         const rows = asList(res.data);
-        return respond(`**Calls**\n\n${fmtTable(rows, presentColumns(rows, CALL_COLUMNS))}${fmtPaging(res, query.page)}`, res, response_format);
+        return respond(`**Calls**\n\n${fmtTable(rows, presentColumns(rows, CALL_COLUMNS), callTextLengths(rows.length))}${fmtPaging(res, query.page)}`, res, response_format);
       } catch (error) {
         return errorResult(error);
       }
@@ -85,7 +97,7 @@ Before calling: confirm the number(s), assistant and cost with the user, then se
     "qcall_list_campaign_call_logs",
     {
       title: "List campaign call logs",
-      description: "List calls made by campaigns across the workspace. Dates are YYYY-MM-DD.",
+      description: "List calls made by campaigns across the workspace, with sentiment, outcome and AI call summary. Outcome is only set when the assistant has a call outcome prompt. Dates are YYYY-MM-DD.",
       inputSchema: {
         status: z.string().max(30).default("all").describe("'all' or a call status such as 'completed', 'failed', 'no-answer'"),
         sentiment,
@@ -101,8 +113,8 @@ Before calling: confirm the number(s), assistant and cost with the user, then se
       try {
         const res = await getApiClient().get("/campaign/callLogs", query);
         const rows = asList(res.data);
-        const columns = presentColumns(rows, ["callsid", "phone", "first_name", "campaigns_name", "call_status", "call_duration_in_sec", "call_sentiment", "created_at"]);
-        return respond(`**Campaign call logs**\n\n${fmtTable(rows, columns)}${fmtPaging(res, query.page)}`, res, response_format);
+        const columns = presentColumns(rows, ["callsid", "phone", "first_name", "campaign_name", "call_status", "call_duration_in_sec", "call_sentiment", "outcome", "call_summary", "created_at"]);
+        return respond(`**Campaign call logs**\n\n${fmtTable(rows, columns, callTextLengths(rows.length))}${fmtPaging(res, query.page)}`, res, response_format);
       } catch (error) {
         return errorResult(error);
       }

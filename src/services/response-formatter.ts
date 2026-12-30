@@ -66,10 +66,14 @@ export function errorResult(error: unknown): ToolResult {
 
 const isBlank = (value: unknown) => value === null || value === undefined || value === "";
 
-function cell(value: unknown): string {
+const DEFAULT_CELL_LENGTH = 120;
+
+function cell(value: unknown, maxLength = DEFAULT_CELL_LENGTH): string {
   if (isBlank(value)) return "—";
   const text = typeof value === "object" ? JSON.stringify(value) : String(value);
-  return text.replace(/\|/g, "\\|").replace(/\s+/g, " ").slice(0, 120);
+  const flat = text.replace(/\s+/g, " ");
+  // Cut before escaping so an escaped pipe is never split and the table stays intact.
+  return (flat.length > maxLength ? `${flat.slice(0, maxLength)}…` : flat).replace(/\|/g, "\\|");
 }
 
 /** `- **label**: value` lines for the given keys (skips empty values). */
@@ -81,11 +85,11 @@ export function fmtFields(obj: Record<string, unknown> | undefined, keys: string
     .join("\n");
 }
 
-/** Markdown table of the given columns. */
-export function fmtTable(rows: Array<Record<string, unknown>>, columns: string[]): string {
+/** Markdown table of the given columns. `maxLengths` raises the cell limit for long-text columns. */
+export function fmtTable(rows: Array<Record<string, unknown>>, columns: string[], maxLengths: Record<string, number> = {}): string {
   if (!rows.length) return "_No results._";
   const header = `| ${columns.join(" | ")} |\n|${columns.map(() => "---").join("|")}|`;
-  const body = rows.map((row) => `| ${columns.map((col) => cell(row[col])).join(" | ")} |`).join("\n");
+  const body = rows.map((row) => `| ${columns.map((col) => cell(row[col], maxLengths[col])).join(" | ")} |`).join("\n");
   return `${header}\n${body}`;
 }
 
